@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>0-Flow: Flow Once, Act Many</title>
+<meta name="description" content="0-Flow computes the flow vector of a one-step flow policy once and reuses it for the following action chunks, so reuse queries need no visual encoding and no flow-network evaluation.">
+<meta property="og:title" content="Flow Once, Act Many: Towards Zero-Step Flow Policies for Robot Manipulation">
+<meta property="og:description" content="A flow policy that computes the flow once and reuses it for several action chunks.">
+<meta property="og:image" content="static/img/fig1_flow_steps.png">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23141C26'/%3E%3Cellipse cx='32' cy='32' rx='13' ry='19' fill='none' stroke='%23fff' stroke-width='6'/%3E%3Cpath d='M22 46 42 18' stroke='%236BAED6' stroke-width='5' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Inter:ital,wght@0,400;0,500;0,600;0,700;1,400&family=JetBrains+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="static/css/style.css?v=20261202r">
+</head>
+<body>
+
+<nav class="top">
+  <div class="wrap">
+    <a class="wm" href="#top"><i>0</i>-Flow</a>
+    <div class="links">
+      <a href="#idea">Idea</a>
+      <a href="#method">Method</a>
+      <a href="#results">Results</a>
+      <a href="#real">Real robot</a>
+      <a href="#cite">Cite</a>
+    </div>
+  </div>
+</nav>
+
+<header class="cover" id="top">
+  <div class="wrap">
+    <p class="kicker">0-Flow · zero-step flow policy</p>
+    <div class="cover-top">
+      <div>
+        <h1>Flow <span class="b">Once</span>,<br>Act <span class="p">Many</span></h1>
+      </div>
+      <figure class="cover-flow" aria-hidden="true">
+        <div id="cover-flow"></div>
+      </figure>
+    </div>
+    <p class="tagline">Towards Zero-Step Flow Policies for Robot Manipulation</p>
+
+    <p class="authors">
+      <span>Yuxuan Hu<sup>1,2,*</sup></span>
+      <span><a href="https://jiajindou.github.io/" target="_blank" rel="noopener">Jindou Jia</a><sup>1,2,*</sup></span>
+      <span>Jiaxiao Shi<sup>1,2</sup></span>
+      <span>Xiangyu Chen<sup>1,2</sup></span>
+      <span>Chuhao Zhou<sup>1,2</sup></span>
+      <span>Jiaqi Bai<sup>1,2</sup></span>
+      <span>Yue Yang<sup>1,2</sup></span>
+      <span>Zirui Li<sup>2</sup></span>
+      <span><a href="https://marsyang.site/" target="_blank" rel="noopener">Jianfei Yang</a><sup>1,2,†</sup></span>
+    </p>
+    <p class="affil"><b><sup>1</sup>MARS Lab</b> &nbsp; <b><sup>2</sup>Nanyang Technological University</b> &nbsp;·&nbsp; <sup>*</sup>Equal contribution &nbsp; <sup>†</sup>Corresponding author</p>
+
+    <div class="cover-foot">
+      <div class="btns">
+        <!-- TODO: put the arXiv and code links here once they exist -->
+        <span class="btn primary soon" id="btn-paper">Paper <small>coming soon</small></span>
+        <span class="btn soon" id="btn-code">Code <small>coming soon</small></span>
+        <a class="btn" href="#real">Videos</a>
+        <a class="btn" href="#cite">BibTeX</a>
+      </div>
+      <img class="lablogo" src="static/img/mars_lablogo.png" alt="MARS Lab">
+    </div>
+  </div>
+</header>
+
+<section id="abstract">
+  <div class="wrap">
+    <p class="abs rv"><span class="tldr">TL;DR</span>A flow policy does not have to recompute its flow for every action chunk. <b>0-Flow</b> caches the flow vector of one query and adds it to a starting point encoded from the latest robot states, which gives <b>zero-step action generation</b> on the following queries.</p>
+  </div>
+</section>
+
+<section id="idea">
+  <div class="wrap">
+    <p class="kicker">§ 01 — Idea</p>
+    <h2 class="sec">Must the flow be recomputed for every action chunk?</h2>
+    <p class="lede">A policy predicts a chunk of actions, executes part of it, and queries again. Even with one-step generation, visual encoding and flow prediction take about 77% of a query, and both are repeated at every query. 0-Flow computes the flow once and lets the following chunks reuse it.</p>
+
+    <div class="flowwrap rv">
+      <figure class="flow-photo">
+        <img src="static/img/fig1_photo.jpg" alt="Four consecutive policy queries marked along the end-effector path of a real-robot rollout" loading="lazy">
+        <figcaption class="cap">Latent flow at these four queries, from source samples in blue to actions in purple.</figcaption>
+      </figure>
+      <div class="flow" id="flow"></div>
+    </div>
+
+    <ul class="steps three rv">
+      <li><b>Multi-step flow</b><span>From noise, several steps per query.</span></li>
+      <li><b>One-step flow</b><span>From robot history, one step per query.</span></li>
+      <li class="z"><b>Zero-step flow</b><span>One step once, reused for later chunks.</span></li>
+    </ul>
+  </div>
+</section>
+
+<section id="method">
+  <div class="wrap">
+    <p class="kicker">§ 02 — Method</p>
+    <h2 class="sec">One flow vector, several action chunks</h2>
+    <div class="fw rv" id="fw">
+      <div class="fw-stage" title="Click to pause or play"><img src="static/img/fig_framework.png" alt="0-Flow framework. A full query encodes the images and the robot history, takes one flow step and caches the flow vector. A reuse query adds the cached vector to a new history latent and skips the image encoder and the flow network."></div>
+      <div class="fw-notes">
+        <div class="fw-note full">
+          <span class="tag">Full query · 1 NFE</span>
+          <p>Encode the images and the robot history, take one flow step, and cache the flow vector.</p>
+        </div>
+        <div class="fw-note reuse">
+          <span class="tag">Reuse query · 0 NFE</span>
+          <p>Add the cached vector to a new starting point. The image encoder and the flow network are skipped.</p>
+        </div>
+      </div>
+      <div class="fw-text">
+        <div class="prose">
+          <p>A reuse query combines a current starting point with an earlier flow vector, a combination the standard one-step objective never sees. In manipulation, a small action error can accumulate over the following chunks and make the task fail.</p>
+          <p>0-Flow therefore adds a reuse objective. For each training window, the flow vector of an earlier anchor from the same demonstration is computed without gradients and reused to predict the current expert chunk. The anchor is one to three queries old, matching the cache ages used at deployment. Without this objective, full inference barely changes, but success under reuse drops sharply.</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="schemes-head">
+      <div>
+        <h3>Deciding when to refresh</h3>
+        <p>The same trained model can be deployed in three ways. At most three reuses are allowed in a row.</p>
+      </div>
+      <p class="sched-key"><span class="qtag full"><i></i>Full query · 1 NFE</span><span class="qtag reuse"><i></i>Reuse query · 0 NFE</span></p>
+    </div>
+    <div class="two figwide">
+      <figure class="plate">
+        <div class="fw-stage rv" id="rt" title="Click to pause or play"><img src="static/img/fig_reuse_train_infer_crop.png" width="2069" height="1916" alt="Training and deploying flow vector reuse" loading="lazy"></div>
+        <figcaption class="cap"><b>Training and deploying reuse.</b> Left, at inference one full query with 1 NFE is followed by three reuse queries with 0 NFE. Right, the query sequence of the three deployments.</figcaption>
+      </figure>
+      <div class="algos rv">
+        <div class="algo full">
+          <div class="algo-h"><b>0-Full</b></div>
+          <div class="dia"><svg viewBox="0 0 396 42" role="img" aria-label="Query schedule: full full full full full full full full"><text x="0" y="11" class="lab">NFE</text><line x1="62" y1="30" x2="384" y2="30" stroke="#CBD5DF" stroke-width="2"/><circle cx="62" cy="30" r="7.5" fill="#2171B5"/><text x="62" y="11" text-anchor="middle" class="num" fill="#2171B5">1</text><circle cx="108" cy="30" r="7.5" fill="#2171B5"/><text x="108" y="11" text-anchor="middle" class="num" fill="#2171B5">1</text><circle cx="154" cy="30" r="7.5" fill="#2171B5"/><text x="154" y="11" text-anchor="middle" class="num" fill="#2171B5">1</text><circle cx="200" cy="30" r="7.5" fill="#2171B5"/><text x="200" y="11" text-anchor="middle" class="num" fill="#2171B5">1</text><circle cx="246" cy="30" r="7.5" fill="#2171B5"/><text x="246" y="11" text-anchor="middle" class="num" fill="#2171B5">1</text><circle cx="292" cy="30" r="7.5" fill="#2171B5"/><text x="292" y="11" text-anchor="middle" class="num" fill="#2171B5">1</text><circle cx="338" cy="30" r="7.5" fill="#2171B5"/><text x="338" y="11" text-anchor="middle" class="num" fill="#2171B5">1</text><circle cx="384" cy="30" r="7.5" fill="#2171B5"/><text x="384" y="11" text-anchor="middle" class="num" fill="#2171B5">1</text></svg></div>
+        </div>
+        <div class="algo ours">
+          <div class="algo-h"><b>0-Fixed</b></div>
+          <div class="dia"><svg viewBox="0 0 396 68" role="img" aria-label="Query schedule: full reuse reuse reuse full reuse reuse reuse"><text x="0" y="11" class="lab">NFE</text><line x1="62" y1="30" x2="384" y2="30" stroke="#CBD5DF" stroke-width="2"/><path d="M62 39 C68 55 98 55 108 43" fill="none" stroke="#6A51A3" stroke-width="1.6" stroke-dasharray="3.5 3"/><path d="M108 38 l-4 6.5 h8 z" fill="#6A51A3"/><path d="M62 39 C68 64 144 64 154 43" fill="none" stroke="#6A51A3" stroke-width="1.6" stroke-dasharray="3.5 3"/><path d="M154 38 l-4 6.5 h8 z" fill="#6A51A3"/><path d="M62 39 C68 73 190 73 200 43" fill="none" stroke="#6A51A3" stroke-width="1.6" stroke-dasharray="3.5 3"/><path d="M200 38 l-4 6.5 h8 z" fill="#6A51A3"/><path d="M246 39 C252 55 282 55 292 43" fill="none" stroke="#6A51A3" stroke-width="1.6" stroke-dasharray="3.5 3"/><path d="M292 38 l-4 6.5 h8 z" fill="#6A51A3"/><path d="M246 39 C252 64 328 64 338 43" fill="none" stroke="#6A51A3" stroke-width="1.6" stroke-dasharray="3.5 3"/><path d="M338 38 l-4 6.5 h8 z" fill="#6A51A3"/><path d="M246 39 C252 73 374 73 384 43" fill="none" stroke="#6A51A3" stroke-width="1.6" stroke-dasharray="3.5 3"/><path d="M384 38 l-4 6.5 h8 z" fill="#6A51A3"/><circle cx="62" cy="30" r="7.5" fill="#2171B5"/><text x="62" y="11" text-anchor="middle" class="num" fill="#2171B5">1</text><circle cx="108" cy="30" r="6.5" fill="#fff" stroke="#6A51A3" stroke-width="2"/><text x="108" y="11" text-anchor="middle" class="num" fill="#6A51A3">0</text><circle cx="154" cy="30" r="6.5" fill="#fff" stroke="#6A51A3" stroke-width="2"/><text x="154" y="11" text-anchor="middle" class="num" fill="#6A51A3">0</text><circle cx="200" cy="30" r="6.5" fill="#fff" stroke="#6A51A3" stroke-width="2"/><text x="200" y="11" text-anchor="middle" class="num" fill="#6A51A3">0</text><circle cx="246" cy="30" r="7.5" fill="#2171B5"/><text x="246" y="11" text-anchor="middle" class="num" fill="#2171B5">1</text><circle cx="292" cy="30" r="6.5" fill="#fff" stroke="#6A51A3" stroke-width="2"/><text x="292" y="11" text-anchor="middle" class="num" fill="#6A51A3">0</text><circle cx="338" cy="30" r="6.5" fill="#fff" stroke="#6A51A3" stroke-width="2"/><text x="338" y="11" text-anchor="middle" class="num" fill="#6A51A3">0</text><circle cx="384" cy="30" r="6.5" fill="#fff" stroke="#6A51A3" stroke-width="2"/><text x="384" y="11" text-anchor="middle" class="num" fill="#6A51A3">0</text></svg></div>
+        </div>
+        <div class="algo ours">
+          <div class="algo-h"><b>0-Adaptive</b><span class="note">example</span></div>
+          <div class="dia"><svg viewBox="0 0 396 77" role="img" aria-label="Query schedule: full reuse reuse full reuse full full reuse"><text x="0" y="11" class="lab">gate</text><path d="M104 7 l3 3 l5 -7" fill="none" stroke="#6A51A3" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M150 7 l3 3 l5 -7" fill="none" stroke="#6A51A3" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M196 3.5 l7 7 m0 -7 l-7 7" fill="none" stroke="#5F6E80" stroke-width="1.8" stroke-linecap="round"/><path d="M242 7 l3 3 l5 -7" fill="none" stroke="#6A51A3" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M288 3.5 l7 7 m0 -7 l-7 7" fill="none" stroke="#5F6E80" stroke-width="1.8" stroke-linecap="round"/><path d="M334 3.5 l7 7 m0 -7 l-7 7" fill="none" stroke="#5F6E80" stroke-width="1.8" stroke-linecap="round"/><path d="M380 7 l3 3 l5 -7" fill="none" stroke="#6A51A3" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><text x="0" y="27" class="lab">NFE</text><line x1="62" y1="46" x2="384" y2="46" stroke="#CBD5DF" stroke-width="2"/><path d="M62 55 C68 71 98 71 108 59" fill="none" stroke="#6A51A3" stroke-width="1.6" stroke-dasharray="3.5 3"/><path d="M108 54 l-4 6.5 h8 z" fill="#6A51A3"/><path d="M62 55 C68 80 144 80 154 59" fill="none" stroke="#6A51A3" stroke-width="1.6" stroke-dasharray="3.5 3"/><path d="M154 54 l-4 6.5 h8 z" fill="#6A51A3"/><path d="M200 55 C206 71 236 71 246 59" fill="none" stroke="#6A51A3" stroke-width="1.6" stroke-dasharray="3.5 3"/><path d="M246 54 l-4 6.5 h8 z" fill="#6A51A3"/><path d="M338 55 C344 71 374 71 384 59" fill="none" stroke="#6A51A3" stroke-width="1.6" stroke-dasharray="3.5 3"/><path d="M384 54 l-4 6.5 h8 z" fill="#6A51A3"/><circle cx="62" cy="46" r="7.5" fill="#2171B5"/><text x="62" y="27" text-anchor="middle" class="num" fill="#2171B5">1</text><circle cx="108" cy="46" r="6.5" fill="#fff" stroke="#6A51A3" stroke-width="2"/><text x="108" y="27" text-anchor="middle" class="num" fill="#6A51A3">0</text><circle cx="154" cy="46" r="6.5" fill="#fff" stroke="#6A51A3" stroke-width="2"/><text x="154" y="27" text-anchor="middle" class="num" fill="#6A51A3">0</text><circle cx="200" cy="46" r="7.5" fill="#2171B5"/><text x="200" y="27" text-anchor="middle" class="num" fill="#2171B5">1</text><circle cx="246" cy="46" r="6.5" fill="#fff" stroke="#6A51A3" stroke-width="2"/><text x="246" y="27" text-anchor="middle" class="num" fill="#6A51A3">0</text><circle cx="292" cy="46" r="7.5" fill="#2171B5"/><text x="292" y="27" text-anchor="middle" class="num" fill="#2171B5">1</text><circle cx="338" cy="46" r="7.5" fill="#2171B5"/><text x="338" y="27" text-anchor="middle" class="num" fill="#2171B5">1</text><circle cx="384" cy="46" r="6.5" fill="#fff" stroke="#6A51A3" stroke-width="2"/><text x="384" y="27" text-anchor="middle" class="num" fill="#6A51A3">0</text></svg></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="results">
+  <div class="wrap">
+    <p class="kicker">§ 03 — Results</p>
+    <h2 class="sec">Less than half the inference time, with similar success</h2>
+    <div class="numbers rv">
+      <div class="num"><div class="v">55.4<small>%</small></div><div class="k">less policy inference time per query on 15 LIBERO tasks, 0-Fixed against 0-Full</div></div>
+      <div class="num"><div class="v">54.6<small>%</small></div><div class="k">less policy inference time on five real-robot tasks, 0-Fixed against 0-Full</div></div>
+      <div class="num"><div class="v">0<small>NFE</small></div><div class="k">on a reuse query: no visual encoding and no flow-network evaluation</div></div>
+      <div class="num"><div class="v">98.3<small>%</small></div><div class="k">mean LIBERO success with 0-Fixed, against 98.7% when recomputing at every query; 0-Adaptive reaches 99.3%</div></div>
+    </div>
+
+    <h3>Simulation</h3>
+    <figure class="chart rv" id="ch-time">
+      <p class="ct">Policy inference time per query on 15 LIBERO tasks</p>
+      <p class="cs">Milliseconds on a log scale, measured on an RTX 5080. Success is the mean over the 15 tasks with 50 rollouts each.</p>
+      <div class="bars"></div>
+      <div class="axis"><div><span>1 ms</span><span>10</span><span>100</span><span>1000</span></div></div>
+    </figure>
+    <p class="note">15 tasks from LIBERO-90, LIBERO-Object and LIBERO-Spatial. Time per query averages over all queries of a deployment and includes candidate checks and recomputation after a rejected candidate.</p>
+
+    <figure class="plate bare rv">
+      <a href="static/img/fig_sim_results.png" target="_blank" rel="noopener"><img src="static/img/fig_sim_results.png" alt="Query composition, long-horizon evaluation, and gate acceptance" loading="lazy"></a>
+      <figcaption class="cap"><b>(a)</b> Query composition of 0-Fixed and 0-Adaptive; rejected candidates are recomputed. <b>(b)</b> On five long-horizon LIBERO-LONG tasks, 0-Adaptive reaches 89.6% whole-task success, on par with A2A at 90.0%, while its time per query is 31.6% below 0-Full. <b>(c)</b> The gate accepts reuse more often far from gripper events than near them.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section id="real">
+  <div class="wrap">
+    <p class="kicker">§ 04 — Real robot</p>
+    <h2 class="sec">Succeeds on real robots</h2>
+    <p class="lede">All methods use the same demonstrations, 50 training epochs and 20 evaluation trials per task. 0-Adaptive has the highest average success at 98.0%, with 97.0% for both 0-Full and 0-Fixed and 95.0% for A2A. The other baselines range from 29.0% to 56.0%.</p>
+
+    <div class="tiles">
+      <figure class="tile"><video muted loop playsinline preload="metadata" poster="static/videos/stack_cubes/0-fixed.jpg" data-auto src="static/videos/stack_cubes/0-fixed.mp4"></video><figcaption>Stack Cubes</figcaption></figure>
+      <figure class="tile"><video muted loop playsinline preload="metadata" poster="static/videos/push_cube/0-fixed.jpg" data-auto src="static/videos/push_cube/0-fixed.mp4"></video><figcaption>Push Cube</figcaption></figure>
+      <figure class="tile"><video muted loop playsinline preload="metadata" poster="static/videos/store_mango/0-fixed.jpg" data-auto src="static/videos/store_mango/0-fixed.mp4"></video><figcaption>Store Mango</figcaption></figure>
+      <figure class="tile"><video muted loop playsinline preload="metadata" poster="static/videos/hang_key/0-fixed.jpg" data-auto src="static/videos/hang_key/0-fixed.mp4"></video><figcaption>Hang Key</figcaption></figure>
+      <figure class="tile"><video muted loop playsinline preload="metadata" poster="static/videos/fold_socks/0-fixed.jpg" data-auto src="static/videos/fold_socks/0-fixed.mp4"></video><figcaption>Fold Socks</figcaption></figure>
+    </div>
+    <p class="tiles-note">0-Fixed on a Franka Research 3, autonomous, at original speed. Three of every four policy queries reuse a cached flow vector.</p>
+
+    <figure class="plate bare rv">
+      <div class="figpair">
+        <a style="--ar:3.874" href="static/img/fig_real_bars.png" target="_blank" rel="noopener"><img src="static/img/fig_real_bars.png" width="2634" height="680" alt="Real-world success rates and policy inference time" loading="lazy"></a>
+        <a class="narrow" style="--ar:0.939" href="static/img/fig_real_nfe.png" target="_blank" rel="noopener"><img src="static/img/fig_real_nfe.png" width="742" height="790" alt="Mean NFE per action chunk on the real robot" loading="lazy"></a>
+      </div>
+      <figcaption class="cap"><b>Real-world results.</b> Left, success rate (bars) and mean policy inference time per successful trial (dashed line, log scale). Right, mean NFE per action chunk. 0-Fixed needs 0.67% of DDPM's inference time and less than 10% of that of DDIM and FM-DiT.</figcaption>
+    </figure>
+
+    <div class="tabs" role="tablist" id="task-tabs"></div>
+    <p class="task-desc" id="task-desc"></p>
+    <p class="sub">0-Flow deployments</p>
+    <div class="clips ours" id="clips-ours"></div>
+    <p class="sub">Baselines</p>
+    <div class="clips base" id="clips-base"></div>
+    <p class="note">One selected successful trial per method, at original speed. The counts are successes over all 20 evaluation trials of that method.</p>
+
+    <figure class="plate bare rv">
+      <a href="static/img/fig_real_reuse.png" target="_blank" rel="noopener"><img src="static/img/fig_real_reuse.png" alt="Where and how often 0-Flow reuses on the real robot" loading="lazy"></a>
+      <figcaption class="cap"><b>Where and how often 0-Flow reuses.</b> Left, end-effector paths on Store Mango, colored by the query type of each step. Right, reuse rate (solid) and time reduction relative to 0-Full (hatched) over successful trials. 0-Fixed reuses 74.4% of queries and 0-Adaptive 45.8%.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section id="cite">
+  <div class="wrap">
+    <p class="kicker">Cite</p>
+    <h2 class="sec">BibTeX</h2>
+<pre class="bib" id="bib">@article{hu2026zeroflow,
+  title   = {Flow Once, Act Many: Towards Zero-Step Flow Policies for Robot Manipulation},
+  author  = {Hu, Yuxuan and Jia, Jindou and Shi, Jiaxiao and Chen, Xiangyu and Zhou, Chuhao and
+             Bai, Jiaqi and Yang, Yue and Li, Zirui and Yang, Jianfei},
+  year    = {2026}
+}</pre>
+    <button class="btn copy" id="copy" type="button">Copy BibTeX</button>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <span>MARS Lab, Nanyang Technological University</span>
+    <span>Flow Once, Act Many · 2026</span>
+  </div>
+</footer>
+
+<script src="static/data/flow_data.js?v=20261202r"></script>
+<script src="static/js/flow.js?v=20261202r"></script>
+<script src="static/js/framework.js?v=20261202r"></script>
+<script src="static/js/reuse.js?v=20261202r"></script>
+<script defer src="static/js/main.js?v=20261202r"></script>
+</body>
+</html>
