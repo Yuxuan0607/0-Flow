@@ -258,7 +258,7 @@ figcaption.cap,.cap{font-size:14.5px;line-height:1.6;color:var(--muted);margin-t
 .sub{font:500 12px/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:26px 0 0}
 
 /* ---------- cite ---------- */
-pre.bib{margin:26px 0 0;padding:22px;border:1px solid var(--line);border-radius:var(--radius);background:var(--surface);font:400 13.5px/1.7 var(--mono);color:var(--ink);overflow-x:auto;white-space:pre}
+pre.bib{margin:26px 0 0;padding:22px;border:1px solid var(--line);border-radius:var(--radius);background:var(--surface);font:400 13.5px/1.7 var(--mono);color:var(--ink);overflow-x:auto;white-space:pre-wrap;overflow-wrap:anywhere}
 .copy{margin-top:14px}
 footer{margin-top:84px;padding:30px 0 44px;border-top:1px solid var(--line);font-size:14px;color:var(--muted)}
 footer .wrap{display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px}
